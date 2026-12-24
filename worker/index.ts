@@ -37,7 +37,7 @@ import {
   getAdminMetricsFromD1,
   getCurrentMonthKey,
   getEffectivePlanFromD1,
- ensureFreeUserPlanInD1,
+  ensureFreeUserPlanInD1,
   getPlansFromD1,
   getUserBillingFromD1,
   getUserMonthlyCountersFromD1,
