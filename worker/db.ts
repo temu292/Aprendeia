@@ -21,6 +21,25 @@ const UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 export function isValidUid(uid: unknown): uid is string {
   return typeof uid === 'string' && UID_REGEX.test(uid.trim());
 }
+export async function ensureFreeUserPlanInD1(
+  db: D1Database,
+  uid: string
+): Promise<void> {
+  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
+
+  if (!isValidUid(cleanUid)) {
+    throw new Error('UID inválido.');
+  }
+
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO user_plans
+         (uid, plan_id, updated_at, updated_by)
+       VALUES (?, 'free', ?, 'system:initial-free')`
+    )
+    .bind(cleanUid, new Date().toISOString())
+    .run();
+}
 
 export function getCurrentMonthKey(date = new Date()): string {
   const y = date.getUTCFullYear();
