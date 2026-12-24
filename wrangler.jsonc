@@ -14,7 +14,8 @@
     {
       "binding": "DB",
       "database_name": "profesoria-saas-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id":
+      "ed237323-861a-47e5-8625-1686cae24e7d",
       "migrations_dir": "migrations"
     }
   ],
