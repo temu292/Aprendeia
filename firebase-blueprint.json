@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil privado de usuario SaaS (estudiante o emprendedor) con rol y plan.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "profileType": { "type": "string", "enum": ["estudiante", "emprendedor"] },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "planId": { "type": "string", "enum": ["free", "premium", "pro"] },
+        "privacyAcceptedAt": { "type": "string", "format": "date-time" },
+        "deletionRequestedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "profileType", "role", "planId", "createdAt", "updatedAt"]
+    },
+    "SavedCourseRecord": {
+      "title": "SavedCourseRecord",
+      "description": "Curso y progreso completo guardado en la nube por usuario.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "subtitulo": { "type": "string", "maxLength": 360 },
+        "nivel": { "type": "string", "maxLength": 60 },
+        "duracionEstimada": { "type": "string", "maxLength": 80 },
+        "proyectoTitulo": { "type": "string", "maxLength": 220 },
+        "esDemo": { "type": "boolean" },
+        "percent": { "type": "number" },
+        "completedLessons": { "type": "number" },
+        "totalLessons": { "type": "number" },
+        "payload": { "type": "object" },
+        "progress": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "ownerUid", "titulo", "esDemo", "percent", "completedLessons", "totalLessons", "payload", "progress", "createdAt", "updatedAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Evento cronológico de actividad del alumno o emprendedor.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tipo": { "type": "string", "enum": ["curso_creado", "curso_demo_abierto", "curso_migrado", "leccion_aprobada", "entrega_evaluada", "auditoria_ejecutada", "presentacion_generada", "exportacion_curso", "plan_actualizado", "privacidad_actualizada"] },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "detalle": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "ownerUid", "tipo", "titulo", "createdAt"]
+    },
+    "PlanConfig": {
+      "title": "PlanConfig",
+      "description": "Configuración editable de los tres planes SaaS (FREE, PREMIUM, PRO).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["free", "premium", "pro"] },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "descripcion": { "type": "string", "maxLength": 280 },
+        "precioMensualEur": { "type": "number" },
+        "destacado": { "type": "boolean" },
+        "activo": { "type": "boolean" },
+        "limites": { "type": "object" },
+        "caracteristicas": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nombre", "descripcion", "precioMensualEur", "destacado", "activo", "limites", "caracteristicas", "updatedAt"]
+    },
+    "SubscriptionRecord": {
+      "title": "SubscriptionRecord",
+      "description": "Estado oficial de suscripción mensual. Solo modificable por servidor/webhook o administrador.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["free", "premium", "pro"] },
+        "status": { "type": "string", "enum": ["free", "trialing", "active", "past_due", "canceled"] },
+        "provider": { "type": "string", "enum": ["none", "stripe", "paypal"] },
+        "providerCustomerId": { "type": "string", "maxLength": 160 },
+        "providerSubscriptionId": { "type": "string", "maxLength": 160 },
+        "currentPeriodStart": { "type": "string", "format": "date-time" },
+        "currentPeriodEnd": { "type": "string", "format": "date-time" },
+        "cancelAtPeriodEnd": { "type": "boolean" },
+        "lastPaymentFailureAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "planId", "status", "provider", "cancelAtPeriodEnd", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Historial de pagos verificado exclusivamente en servidor o conciliado por administración.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["free", "premium", "pro"] },
+        "amountCents": { "type": "number" },
+        "currency": { "type": "string", "enum": ["EUR", "USD"] },
+        "status": { "type": "string", "enum": ["succeeded", "failed", "pending", "refunded"] },
+        "provider": { "type": "string", "enum": ["stripe", "paypal"] },
+        "providerRef": { "type": "string", "maxLength": 180 },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "uid", "planId", "amountCents", "currency", "status", "provider", "occurredAt"]
+    },
+    "DemoCourse": {
+      "title": "DemoCourse",
+      "description": "Curso de demostración público de solo lectura para usuarios del plan FREE.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "categoria": { "type": "string", "maxLength": 80 },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "titulo", "payload", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marcador de privilegio de administrador gestionado de forma confiable.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado del usuario. Solo accesible por el propietario y administradores."
+    },
+    "/users/{uid}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/SavedCourseRecord" },
+      "description": "Cursos y progreso completo sincronizado en la nube por usuario."
+    },
+    "/users/{uid}/activity/{eventId}": {
+      "schema": { "$ref": "#/entities/ActivityEvent" },
+      "description": "Historial cronológico de actividad de aprendizaje del usuario."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/PlanConfig" },
+      "description": "Catálogo público de planes y límites editables únicamente por administradores."
+    },
+    "/subscriptions/{uid}": {
+      "schema": { "$ref": "#/entities/SubscriptionRecord" },
+      "description": "Estado de suscripción de cada usuario. Nunca escalable desde el navegador."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Historial de cobros y facturas. Solo lectura para el propietario y administración."
+    },
+    "/demoCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/DemoCourse" },
+      "description": "Cursos de demostración disponibles para el plan FREE."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Colección de confianza de administradores."
+    }
+  }
+}

@@ -1,0 +1,387 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Primitives
+    // -----------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email == 'h52219438@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isPlanId(val) {
+      return val in ['free', 'premium', 'pro'];
+    }
+
+    // -----------------------------------------------------------------------
+    // Validation Blueprints
+    // -----------------------------------------------------------------------
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'profileType', 'role', 'planId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'profileType', 'role', 'planId', 'privacyAcceptedAt', 'deletionRequestedAt', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 254)
+        && isValidString(data.displayName, 1, 120)
+        && data.profileType in ['estudiante', 'emprendedor']
+        && data.role in ['user', 'admin']
+        && isPlanId(data.planId)
+        && isValidOptionalTimestamp(data, 'privacyAcceptedAt')
+        && isValidOptionalTimestamp(data, 'deletionRequestedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseRecord(data, uid, courseId) {
+      return data.keys().hasAll(['courseId', 'ownerUid', 'titulo', 'esDemo', 'percent', 'completedLessons', 'totalLessons', 'payload', 'progress', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['courseId', 'ownerUid', 'titulo', 'subtitulo', 'nivel', 'duracionEstimada', 'proyectoTitulo', 'esDemo', 'percent', 'completedLessons', 'totalLessons', 'payload', 'progress', 'createdAt', 'updatedAt'])
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && data.ownerUid == uid
+        && isValidId(data.ownerUid)
+        && isValidString(data.titulo, 1, 220)
+        && isValidOptionalString(data, 'subtitulo', 360)
+        && isValidOptionalString(data, 'nivel', 60)
+        && isValidOptionalString(data, 'duracionEstimada', 80)
+        && isValidOptionalString(data, 'proyectoTitulo', 220)
+        && data.esDemo is bool
+        && data.percent is number && data.percent >= 0 && data.percent <= 100
+        && data.completedLessons is number && data.completedLessons >= 0 && data.completedLessons <= 500
+        && data.totalLessons is number && data.totalLessons >= 0 && data.totalLessons <= 500
+        && data.payload is map
+        && data.progress is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityEvent(data, uid, eventId) {
+      return data.keys().hasAll(['eventId', 'ownerUid', 'tipo', 'titulo', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'ownerUid', 'tipo', 'titulo', 'detalle', 'createdAt'])
+        && data.eventId == eventId
+        && isValidId(data.eventId)
+        && data.ownerUid == uid
+        && isValidId(data.ownerUid)
+        && data.tipo in [
+          'curso_creado',
+          'curso_demo_abierto',
+          'curso_migrado',
+          'leccion_aprobada',
+          'entrega_evaluada',
+          'auditoria_ejecutada',
+          'presentacion_generada',
+          'exportacion_curso',
+          'plan_actualizado',
+          'privacidad_actualizada'
+        ]
+        && isValidString(data.titulo, 1, 180)
+        && isValidOptionalString(data, 'detalle', 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlanConfig(data, planId) {
+      return data.keys().hasAll(['id', 'nombre', 'descripcion', 'precioMensualEur', 'destacado', 'activo', 'limites', 'caracteristicas', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nombre', 'descripcion', 'precioMensualEur', 'destacado', 'activo', 'limites', 'caracteristicas', 'updatedAt'])
+        && data.id == planId
+        && isPlanId(data.id)
+        && isValidString(data.nombre, 1, 60)
+        && isValidString(data.descripcion, 0, 280)
+        && data.precioMensualEur is number && data.precioMensualEur >= 0 && data.precioMensualEur <= 9999
+        && data.destacado is bool
+        && data.activo is bool
+        && data.limites is map
+        && data.limites.keys().hasAll(['cursosMes', 'maxCursosGuardados', 'mensajesTutorMes', 'evaluacionesMes', 'auditoriasMes', 'presentacionesMes', 'entradasPortfolioVisibles'])
+        && data.limites.keys().hasOnly(['cursosMes', 'maxCursosGuardados', 'mensajesTutorMes', 'evaluacionesMes', 'auditoriasMes', 'presentacionesMes', 'entradasPortfolioVisibles'])
+        && data.limites.cursosMes is number && data.limites.cursosMes >= 0 && data.limites.cursosMes <= 10000
+        && data.limites.maxCursosGuardados is number && data.limites.maxCursosGuardados >= 0 && data.limites.maxCursosGuardados <= 10000
+        && data.limites.mensajesTutorMes is number && data.limites.mensajesTutorMes >= 0 && data.limites.mensajesTutorMes <= 100000
+        && data.limites.evaluacionesMes is number && data.limites.evaluacionesMes >= 0 && data.limites.evaluacionesMes <= 100000
+        && data.limites.auditoriasMes is number && data.limites.auditoriasMes >= 0 && data.limites.auditoriasMes <= 10000
+        && data.limites.presentacionesMes is number && data.limites.presentacionesMes >= 0 && data.limites.presentacionesMes <= 10000
+        && data.limites.entradasPortfolioVisibles is number && data.limites.entradasPortfolioVisibles >= 0 && data.limites.entradasPortfolioVisibles <= 10000
+        && data.caracteristicas is map
+        && data.caracteristicas.keys().hasAll(['cursosPersonalizados', 'cursosDemo', 'evaluacionesAvanzadas', 'portfolioCompleto', 'auditoriaCursos', 'exportacionCursos', 'informesAdicionales'])
+        && data.caracteristicas.keys().hasOnly(['cursosPersonalizados', 'cursosDemo', 'evaluacionesAvanzadas', 'portfolioCompleto', 'auditoriaCursos', 'exportacionCursos', 'informesAdicionales'])
+        && data.caracteristicas.cursosPersonalizados is bool
+        && data.caracteristicas.cursosDemo is bool
+        && data.caracteristicas.evaluacionesAvanzadas is bool
+        && data.caracteristicas.portfolioCompleto is bool
+        && data.caracteristicas.auditoriaCursos is bool
+        && data.caracteristicas.exportacionCursos is bool
+        && data.caracteristicas.informesAdicionales is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'planId', 'status', 'provider', 'cancelAtPeriodEnd', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'planId', 'status', 'provider', 'providerCustomerId', 'providerSubscriptionId', 'currentPeriodStart', 'currentPeriodEnd', 'cancelAtPeriodEnd', 'lastPaymentFailureAt', 'updatedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isPlanId(data.planId)
+        && data.status in ['free', 'trialing', 'active', 'past_due', 'canceled']
+        && data.provider in ['none', 'stripe', 'paypal']
+        && isValidOptionalString(data, 'providerCustomerId', 160)
+        && isValidOptionalString(data, 'providerSubscriptionId', 160)
+        && isValidOptionalTimestamp(data, 'currentPeriodStart')
+        && isValidOptionalTimestamp(data, 'currentPeriodEnd')
+        && data.cancelAtPeriodEnd is bool
+        && isValidOptionalTimestamp(data, 'lastPaymentFailureAt')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data, paymentId) {
+      return data.keys().hasAll(['paymentId', 'uid', 'planId', 'amountCents', 'currency', 'status', 'provider', 'occurredAt'])
+        && data.keys().hasOnly(['paymentId', 'uid', 'planId', 'amountCents', 'currency', 'status', 'provider', 'providerRef', 'occurredAt'])
+        && data.paymentId == paymentId
+        && isValidId(data.paymentId)
+        && isValidId(data.uid)
+        && isPlanId(data.planId)
+        && data.amountCents is number && data.amountCents >= 0 && data.amountCents <= 100000000
+        && data.currency in ['EUR', 'USD']
+        && data.status in ['succeeded', 'failed', 'pending', 'refunded']
+        && data.provider in ['stripe', 'paypal']
+        && isValidOptionalString(data, 'providerRef', 180)
+        && data.occurredAt is timestamp;
+    }
+
+    function isValidDemoCourse(data, courseId) {
+      return data.keys().hasAll(['courseId', 'titulo', 'payload', 'updatedAt'])
+        && data.keys().hasOnly(['courseId', 'titulo', 'categoria', 'payload', 'updatedAt'])
+        && data.courseId == courseId
+        && isValidId(data.courseId)
+        && isValidString(data.titulo, 1, 220)
+        && isValidOptionalString(data, 'categoria', 80)
+        && data.payload is map
+        && data.updatedAt is timestamp;
+    }
+
+    // -----------------------------------------------------------------------
+    // /users/{uid} (PII strictly isolated to owner + admin)
+    // -----------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isEmailVerified()
+        && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().planId == 'free'
+        && (incoming().role == 'user' || (incoming().role == 'admin' && isBootstrappedAdmin()))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Users can ONLY update safe profile fields; never role, planId, email, uid, or createdAt.
+      allow update: if isValidId(uid)
+        && isEmailVerified()
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().planId == existing().planId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'profileType',
+              'privacyAcceptedAt',
+              'deletionRequestedAt',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+      // /users/{uid}/courses/{courseId}
+      match /courses/{courseId} {
+        allow get: if isValidId(uid) && isValidId(courseId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+        allow create: if isValidId(uid)
+          && isValidId(courseId)
+          && isEmailVerified()
+          && isOwner(uid)
+          && isValidCourseRecord(incoming(), uid, courseId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(uid)
+          && isValidId(courseId)
+          && isEmailVerified()
+          && isValidCourseRecord(incoming(), uid, courseId)
+          && incoming().courseId == existing().courseId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin()
+            || (
+              isOwner(uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'titulo',
+                'subtitulo',
+                'nivel',
+                'duracionEstimada',
+                'proyectoTitulo',
+                'percent',
+                'completedLessons',
+                'totalLessons',
+                'payload',
+                'progress',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(uid) && isValidId(courseId) && (isOwner(uid) || isAdmin());
+      }
+
+      // /users/{uid}/activity/{eventId}
+      match /activity/{eventId} {
+        allow get: if isValidId(uid) && isValidId(eventId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+        allow create: if isValidId(uid)
+          && isValidId(eventId)
+          && isEmailVerified()
+          && isOwner(uid)
+          && isValidActivityEvent(incoming(), uid, eventId)
+          && incoming().createdAt == request.time;
+
+        // Activity log entries are immutable after creation.
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(eventId) && (isOwner(uid) || isAdmin());
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // /plans/{planId} (public read-only catalog, admin write)
+    // -----------------------------------------------------------------------
+    match /plans/{planId} {
+      allow get: if isPlanId(planId);
+      allow list: if true;
+      allow create, update: if isPlanId(planId)
+        && isAdmin()
+        && isValidPlanConfig(incoming(), planId)
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // /subscriptions/{uid} (NO client-side escalation to paid plans)
+    // -----------------------------------------------------------------------
+    match /subscriptions/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      // Users may ONLY initialize their own FREE record.
+      allow create: if isValidId(uid)
+        && isEmailVerified()
+        && isValidSubscriptionRecord(incoming(), uid)
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().planId == 'free'
+            && incoming().status == 'free'
+            && incoming().provider == 'none'
+            && incoming().cancelAtPeriodEnd == false
+          )
+        );
+
+      // Only admin (or future server-side webhook with Admin SDK) may change subscriptions.
+      allow update: if isValidId(uid)
+        && isAdmin()
+        && isValidSubscriptionRecord(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // -----------------------------------------------------------------------
+    // /payments/{paymentId} (read own/admin; client writes strictly forbidden)
+    // -----------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create, update, delete: if isValidId(paymentId) && isAdmin() && isValidPaymentRecord(incoming(), paymentId);
+    }
+
+    // -----------------------------------------------------------------------
+    // /demoCourses/{courseId} (public catalog, admin write)
+    // -----------------------------------------------------------------------
+    match /demoCourses/{courseId} {
+      allow get: if isValidId(courseId);
+      allow list: if true;
+      allow create, update: if isValidId(courseId)
+        && isAdmin()
+        && isValidDemoCourse(incoming(), courseId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // -----------------------------------------------------------------------
+    // /admins/{uid} (never writable from client)
+    // -----------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+  }
+}
