@@ -132,7 +132,7 @@ async function requireAuth(
 
   return { user: result.user };
 }
-}
+
 
 async function requireAdmin(
   request: Request,
