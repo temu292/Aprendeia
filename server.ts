@@ -1533,6 +1533,16 @@ app.post('/api/courses/audit/run-tests', async (_req, res) => {
 // SaaS API Routes: Planes, Uso, Administración y Webhooks (sin cobros reales)
 // ---------------------------------------------------------------------------
 
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'ProfesorIA – Aula Virtual',
+    runtime: 'express',
+    billingLiveEnabled: process.env.BILLING_LIVE_ENABLED === 'true',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/saas/plans', (_req, res) => {
   res.json({ plans: getServerPlans() });
 });

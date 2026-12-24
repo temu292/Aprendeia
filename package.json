@@ -9,7 +9,13 @@
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "worker:test": "tsx worker/tests/worker.test.ts",
+    "worker:bundle": "esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --conditions=worker,browser,module,import --outfile=dist-worker/index.js",
+    "worker:d1:migrate:local": "npx wrangler d1 migrations apply profesoria-saas-db --local",
+    "worker:d1:migrate:remote": "npx wrangler d1 migrations apply profesoria-saas-db --remote",
+    "worker:dev": "npx wrangler dev",
+    "worker:deploy": "npm run build && npx wrangler deploy"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

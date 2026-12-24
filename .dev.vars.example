@@ -1,0 +1,15 @@
+# Cloudflare Workers local development variables (copy to .dev.vars)
+# NEVER commit .dev.vars with real credentials.
+
+GEMINI_API_KEY=""
+BILLING_LIVE_ENABLED="false"
+BILLING_PROVIDER="paypal"
+PAYPAL_ENV="sandbox"
+PAYPAL_CLIENT_ID=""
+PAYPAL_CLIENT_SECRET=""
+PAYPAL_WEBHOOK_ID=""
+PAYPAL_PLAN_ID_PREMIUM=""
+PAYPAL_PLAN_ID_PRO=""
+STRIPE_SECRET_KEY=""
+STRIPE_WEBHOOK_SECRET=""
+FIREBASE_PROJECT_ID="gen-lang-client-0630217237"

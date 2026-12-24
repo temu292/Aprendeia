@@ -31,6 +31,7 @@ interface AuthContextValue {
   subscription: SubscriptionRecord | null;
   serverSubscription: ServerSubscriptionView | null;
   serverPayments: ServerPaymentView[];
+  serverStorageEngine: 'cloudflare-d1' | 'local-json' | null;
   plans: Record<PlanId, PlanConfig>;
   usage: UsageCounters | null;
   effectivePlan: PlanConfig;
@@ -65,6 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [serverPlanId, setServerPlanId] = useState<PlanId | null>(null);
   const [serverSubscription, setServerSubscription] = useState<ServerSubscriptionView | null>(null);
   const [serverPayments, setServerPayments] = useState<ServerPaymentView[]>([]);
+  const [serverStorageEngine, setServerStorageEngine] = useState<
+    'cloudflare-d1' | 'local-json' | null
+  >(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -106,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setServerPlanId(null);
       setServerSubscription(null);
       setServerPayments([]);
+      setServerStorageEngine(null);
       return;
     }
     try {
@@ -124,6 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const billingData = (await billingRes.json()) as ServerUserBillingResponse;
         setServerSubscription(billingData.subscription ?? null);
         setServerPayments(Array.isArray(billingData.payments) ? billingData.payments : []);
+        setServerStorageEngine(billingData.storageEngine ?? 'local-json');
         if (
           billingData.planId === 'free' ||
           billingData.planId === 'premium' ||
@@ -177,6 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setServerPlanId(null);
         setServerSubscription(null);
         setServerPayments([]);
+        setServerStorageEngine(null);
         setUsage(null);
       }
       setAuthReady(true);
@@ -219,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setServerPlanId(null);
     setServerSubscription(null);
     setServerPayments([]);
+    setServerStorageEngine(null);
     setUsage(null);
   }, []);
 
@@ -262,6 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     subscription,
     serverSubscription,
     serverPayments,
+    serverStorageEngine,
     plans,
     usage,
     effectivePlan,

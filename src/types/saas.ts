@@ -236,7 +236,8 @@ export interface ServerUserBillingResponse {
   plan: PlanConfig;
   subscription: ServerSubscriptionView | null;
   payments: ServerPaymentView[];
-  source: 'express-authoritative';
+  source: 'express-authoritative' | 'worker-d1-authoritative';
+  storageEngine?: 'cloudflare-d1' | 'local-json';
 }
 
 export interface AdminBillingOverview {
@@ -249,7 +250,8 @@ export interface AdminBillingOverview {
     PAYPAL_PLAN_ID_PREMIUM: boolean;
     PAYPAL_PLAN_ID_PRO: boolean;
   };
-  authorityMode: 'express-authoritative';
+  authorityMode: 'express-authoritative' | 'worker-d1-authoritative';
+  storageEngine?: 'cloudflare-d1' | 'local-json';
   subscriptionsCount: number;
   paymentsCount: number;
   processedEventsCount: number;

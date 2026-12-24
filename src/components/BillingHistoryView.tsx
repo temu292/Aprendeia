@@ -34,7 +34,14 @@ const PAYMENT_STATUS_LABELS: Record<PaymentRecord['status'], string> = {
 };
 
 export default function BillingHistoryView({ onGoPlans }: BillingHistoryViewProps) {
-  const { firebaseUser, subscription, serverSubscription, serverPayments, effectivePlan } = useAuth();
+  const {
+    firebaseUser,
+    subscription,
+    serverSubscription,
+    serverPayments,
+    serverStorageEngine,
+    effectivePlan,
+  } = useAuth();
   const [firestorePayments, setFirestorePayments] = useState<PaymentRecord[]>([]);
   const [billingStatus, setBillingStatus] = useState<BillingStatusInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -145,7 +152,9 @@ export default function BillingHistoryView({ onGoPlans }: BillingHistoryViewProp
           <div className="flex justify-between">
             <span className="text-slate-500 dark:text-slate-400">Autoridad de plan</span>
             <span className="font-medium text-slate-800 dark:text-slate-200">
-              Servidor Express
+              {serverStorageEngine === 'cloudflare-d1'
+                ? 'Cloudflare Workers + D1'
+                : 'Servidor Express'}
             </span>
           </div>
           <div className="flex justify-between">

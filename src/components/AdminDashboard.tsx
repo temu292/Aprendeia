@@ -446,8 +446,11 @@ export default function AdminDashboard() {
                     Estado PayPal y autoridad del servidor
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Modo compatible con Firebase Spark gratuito: los permisos los valida Express sin
-                    necesitar Admin SDK ni claves IAM.
+                    Modo compatible con Firebase Spark gratuito: los permisos los valida{' '}
+                    {billingOverview.storageEngine === 'cloudflare-d1'
+                      ? 'Cloudflare Workers + D1'
+                      : 'Express (archivo local)'}{' '}
+                    sin necesitar Admin SDK ni claves IAM.
                   </p>
                 </div>
                 <span
