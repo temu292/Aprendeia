@@ -171,7 +171,9 @@ async function enforcePlanQuota(
       ),
     };
   }
-
+  if (!user.isAdmin) {
+    await ensureFreeUserPlanInD1(env.DB, user.uid);
+  }
   const plan = await getEffectivePlanFromD1(env.DB, user.uid, user.isAdmin);
   if (!user.isAdmin) {
     if (feature === 'cursos' && !plan.caracteristicas.cursosPersonalizados) {
