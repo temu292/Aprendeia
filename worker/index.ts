@@ -119,11 +119,19 @@ async function requireAuth(
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return { response: json({ error: 'Inicia sesión para realizar esta operación.' }, 401) };
   }
+
   const result = await resolveOptionalAuth(request, env);
+
   if (!result.user) {
     return { response: json({ error: result.error || 'Sesión inválida o caducada.' }, 401) };
   }
+
+  if (!result.user.isAdmin) {
+    await ensureFreeUserPlanInD1(env.DB, result.user.uid);
+  }
+
   return { user: result.user };
+}
 }
 
 async function requireAdmin(
