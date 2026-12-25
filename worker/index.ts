@@ -1577,7 +1577,21 @@ async function handleApiRequest(request: Request, env: Env, url: URL): Promise<R
     if (!isValidCourseShape(body.data?.course)) {
       return json({ error: 'Datos del curso incompletos o inválidos.' }, 400);
     }
+    const plan = await getEffectivePlanFromD1(
+      env.DB,
+      auth.user.uid,
+      auth.user.isAdmin
+    );
 
+    if (!plan.caracteristicas.cursosPersonalizados) {
+      return json(
+        {
+          code: 'PLAN_UPGRADE_REQUIRED',
+          error: 'Tu plan FREE solo permite cursos de demostración. Necesitas PREMIUM o PRO para publicar cursos personalizados.',
+        },
+        403
+      );
+    }
     const id = sanitizeString(body.data?.id, 120) || `pub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const modalidadRaw = String(body.data?.modalidad || body.data.course.estudio?.modalidad || 'personal');
     const modalidad: CourseModality =
