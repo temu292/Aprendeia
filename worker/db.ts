@@ -425,7 +425,37 @@ export async function claimWebhookEventInD1(
     .run();
   return (res.meta?.changes ?? 0) > 0;
 }
-
+export function buildUpsertSubscriptionStatement(
+  db: D1Database,
+  sub: ServerSubscriptionView
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO subscriptions
+         (uid, provider, plan_id, status, provider_customer_id, provider_subscription_id, cancel_at_period_end, last_payment_failure_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uid) DO UPDATE SET
+         provider = excluded.provider,
+         plan_id = excluded.plan_id,
+         status = excluded.status,
+         provider_customer_id = COALESCE(excluded.provider_customer_id, subscriptions.provider_customer_id),
+         provider_subscription_id = COALESCE(excluded.provider_subscription_id, subscriptions.provider_subscription_id),
+         cancel_at_period_end = excluded.cancel_at_period_end,
+         last_payment_failure_at = COALESCE(excluded.last_payment_failure_at, subscriptions.last_payment_failure_at),
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      sub.uid,
+      sub.provider,
+      sub.planId,
+      sub.status,
+      sub.providerCustomerId ?? null,
+      sub.providerSubscriptionId ?? null,
+      sub.cancelAtPeriodEnd ? 1 : 0,
+      sub.lastPaymentFailureAt ?? null,
+      sub.updatedAt
+    );
+}
 export async function upsertSubscriptionInD1(
   db: D1Database,
   sub: ServerSubscriptionView
