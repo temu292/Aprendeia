@@ -358,6 +358,39 @@ export async function hasProcessedWebhookEventInD1(
 
   return Boolean(row);
 }
+export function buildClaimWebhookEventStatement(
+  db: D1Database,
+  params: {
+    provider: SupportedBillingProvider;
+    eventId: string;
+    rawEventType: string;
+    normalizedType: string;
+    uid?: string;
+    planId?: PlanId;
+    status?: SubscriptionStatus;
+    payloadJson?: string;
+  }
+): D1PreparedStatement {
+  const now = new Date().toISOString();
+
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO webhook_events
+         (provider, event_id, raw_event_type, normalized_type, uid, plan_id, status, payload_json, processed_at, processing_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing')`
+    )
+    .bind(
+      params.provider,
+      params.eventId,
+      params.rawEventType,
+      params.normalizedType,
+      params.uid ?? null,
+      params.planId ?? null,
+      params.status ?? null,
+      params.payloadJson ? params.payloadJson.slice(0, 16000) : null,
+      now
+    );
+}
 export async function claimWebhookEventInD1(
   db: D1Database,
   params: {
