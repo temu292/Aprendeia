@@ -21,7 +21,6 @@ import {
 import {
   deletePublishedCourseInD1,
   getPublishedCourseDetailForViewerInD1,
-  getPublishedCourseRowByIdInD1,
   listOwnerPublishedCoursesInD1,
   listSharedCoursesForUserInD1,
   listUserExportLogsInD1,
