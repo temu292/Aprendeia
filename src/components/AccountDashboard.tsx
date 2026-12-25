@@ -7,12 +7,16 @@ import {
   Clock,
   CloudUpload,
   CreditCard,
+  Download,
   GraduationCap,
   History,
   Loader2,
+  Pencil,
+  Share2,
   Shield,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 import {
@@ -24,13 +28,22 @@ import {
 } from '../lib/saasService';
 import { DEMO_COURSES, type DemoCourseCatalogItem } from '../lib/demoCourses';
 import { formatDateEs, formatDateTimeEs } from '../lib/saasDefaults';
-import type { ActivityEvent, ProfileType, SavedCourseRecord } from '../types/saas';
+import type {
+  ActivityEvent,
+  ProfileType,
+  PublishedCourseSummary,
+  SavedCourseRecord,
+} from '../types/saas';
 import type { CourseProgressState, GeneratedCourse } from '../types/course';
 
 interface AccountDashboardProps {
   localSavedCourse: GeneratedCourse | null;
   localSavedProgress: CourseProgressState;
   onOpenCloudCourse: (record: SavedCourseRecord) => void;
+  onEditCloudCourse?: (record: SavedCourseRecord) => void;
+  onPublishCloudCourse?: (record: SavedCourseRecord) => void;
+  onExportCloudCourse?: (record: SavedCourseRecord) => void;
+  onOpenSharedCourse?: (courseId: string) => void;
   onOpenDemoCourse: (demo: DemoCourseCatalogItem) => void;
   onGoHome: () => void;
   onGoPlans: () => void;
@@ -55,14 +68,19 @@ export default function AccountDashboard({
   localSavedCourse,
   localSavedProgress,
   onOpenCloudCourse,
+  onEditCloudCourse,
+  onPublishCloudCourse,
+  onExportCloudCourse,
+  onOpenSharedCourse,
   onOpenDemoCourse,
   onGoHome,
   onGoPlans,
   onGoBilling,
   onGoPrivacy,
 }: AccountDashboardProps) {
-  const { firebaseUser, profile, effectivePlan, usage, updateProfile, refreshUsage } = useAuth();
+  const { firebaseUser, profile, effectivePlan, usage, updateProfile, refreshUsage, apiFetch } = useAuth();
   const [courses, setCourses] = useState<SavedCourseRecord[]>([]);
+  const [sharedCourses, setSharedCourses] = useState<PublishedCourseSummary[]>([]);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
@@ -81,12 +99,19 @@ export default function AccountDashboard({
     if (!firebaseUser) return;
     setLoading(true);
     try {
-      const [c, a] = await Promise.all([
+      const [c, a, sharedRes] = await Promise.all([
         listUserCourses(firebaseUser.uid),
         listUserActivity(firebaseUser.uid, 25),
+        apiFetch('/api/studio/courses/shared').catch(() => null),
       ]);
       setCourses(c);
       setActivity(a);
+      if (sharedRes && sharedRes.ok) {
+        const sd = await sharedRes.json().catch(() => null);
+        setSharedCourses(Array.isArray(sd?.courses) ? (sd.courses as PublishedCourseSummary[]) : []);
+      } else {
+        setSharedCourses([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -287,9 +312,17 @@ export default function AccountDashboard({
                   className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="font-semibold text-violet-700 dark:text-violet-400">
                         {record.esDemo ? 'Demo' : 'Personalizado'}
+                      </span>
+                      <span>·</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {record.payload.estudio?.estado === 'publicado'
+                          ? 'Publicado'
+                          : record.payload.estudio?.estado === 'archivado'
+                          ? 'Archivado'
+                          : 'Borrador'}
                       </span>
                       <span>·</span>
                       <span>{record.nivel || 'General'}</span>
@@ -311,7 +344,37 @@ export default function AccountDashboard({
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {onEditCloudCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onEditCloudCourse(record)}
+                        title="Editar temario"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:border-violet-300 hover:text-violet-700 dark:border-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {onPublishCloudCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onPublishCloudCourse(record)}
+                        title="Publicar y acceso"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:border-violet-300 hover:text-violet-700 dark:border-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {onExportCloudCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onExportCloudCourse(record)}
+                        title="Exportar curso"
+                        className="rounded-xl border border-slate-200 p-2 text-slate-500 hover:border-violet-300 hover:text-violet-700 dark:border-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenCloudCourse(record)}
@@ -400,6 +463,51 @@ export default function AccountDashboard({
           </button>
         </section>
       </div>
+
+      {/* Shared courses where this user is an authorized student */}
+      {sharedCourses.length > 0 && onOpenSharedCourse && (
+        <section className="rounded-3xl bg-white dark:bg-[#141624] border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-[0_8px_30px_-18px_rgba(76,29,149,0.12)]">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                Cursos compartidos contigo
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Formación publicada dentro de ProfesorIA a la que tu cuenta tiene acceso.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {sharedCourses.map((item) => (
+              <article
+                key={item.id}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#191C2E] p-5 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    {item.organizacion || item.ownerName || 'Curso compartido'} · {item.nivel}
+                  </p>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {item.titulo}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {item.totalUnits} unidades · {item.totalLessons} lecciones
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenSharedCourse(item.id)}
+                  className="self-start inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-violet-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-violet-700 cursor-pointer"
+                >
+                  Abrir curso
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Demo courses for FREE & quick testing */}
       <section className="rounded-3xl bg-white dark:bg-[#141624] border border-slate-200/80 dark:border-slate-800 p-6 space-y-4 shadow-[0_8px_30px_-18px_rgba(76,29,149,0.12)]">

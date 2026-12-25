@@ -64,7 +64,15 @@ export default function PricingPlansView({ onGoBilling, onOpenAuth }: PricingPla
             { label: 'Evaluaciones avanzadas con rúbrica', ok: plan.caracteristicas.evaluacionesAvanzadas },
             { label: 'Portfolio completo', ok: plan.caracteristicas.portfolioCompleto },
             { label: 'Auditoría de calidad y fuentes', ok: plan.caracteristicas.auditoriaCursos },
-            { label: 'Exportación completa de cursos', ok: plan.caracteristicas.exportacionCursos },
+            {
+              label:
+                plan.id === 'pro'
+                  ? 'Exportación PDF, DOCX, PPTX y SCORM'
+                  : plan.id === 'premium'
+                  ? 'Exportación PDF, DOCX y PPTX'
+                  : 'Exportación de cursos (no incluida)',
+              ok: plan.caracteristicas.exportacionCursos,
+            },
             { label: 'Informes adicionales', ok: plan.caracteristicas.informesAdicionales },
           ];
           return (

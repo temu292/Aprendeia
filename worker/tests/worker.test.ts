@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../index.ts';
 import { getUserBillingFromD1, getBillingOverviewFromD1 } from '../db.ts';
+import {
+  upsertPublishedCourseInD1,
+  getPublishedCourseDetailForViewerInD1,
+  listSharedCoursesForUserInD1,
+  updatePublishedCourseAccessInD1,
+  deletePublishedCourseInD1,
+  recordExportLogInD1,
+  listUserExportLogsInD1,
+} from '../studio.ts';
+import { checkExportPermission, EXPORT_FORMATS } from '../../shared/exportPermissions.ts';
+import { generateCourseExport } from '../../shared/courseExporter.ts';
+import { DEMO_COURSES } from '../../src/lib/demoCourses.ts';
+import { DEFAULT_PLANS } from '../../src/lib/saasDefaults.ts';
 import type { D1Database, D1PreparedStatement, D1Result, Env } from '../types.ts';
 
-function createSqliteD1(sqlMigrationPath: string): { db: D1Database; raw: DatabaseSync } {
+function createSqliteD1(sqlMigrationPaths: string[]): { db: D1Database; raw: DatabaseSync } {
   const raw = new DatabaseSync(':memory:');
-  const migrationSql = fs.readFileSync(sqlMigrationPath, 'utf8');
-  raw.exec(migrationSql);
+  for (const sqlPath of sqlMigrationPaths) {
+    const migrationSql = fs.readFileSync(sqlPath, 'utf8');
+    raw.exec(migrationSql);
+  }
 
   const makeStatement = (query: string, bound: unknown[] = []): D1PreparedStatement => ({
     bind(...values: unknown[]) {
@@ -90,8 +107,11 @@ interface TestResult {
 }
 
 async function main() {
-  const migrationPath = path.resolve(process.cwd(), 'migrations/0001_init.sql');
-  const { db } = createSqliteD1(migrationPath);
+  const migrationPaths = [
+    path.resolve(process.cwd(), 'migrations/0001_init.sql'),
+    path.resolve(process.cwd(), 'migrations/0002_course_studio.sql'),
+  ];
+  const { db } = createSqliteD1(migrationPaths);
   const results: TestResult[] = [];
 
   const runCase = async (name: string, fn: () => Promise<string>) => {
@@ -149,8 +169,13 @@ async function main() {
     assert.equal(getWebhook.status, 405);
     assert.ok((getWebhook.headers.get('content-type') || '').includes('application/json'));
 
-    for (const p of ['/api/courses/generate', '/api/tutor/chat', '/api/activities/evaluate', '/api/projects/presentation', '/api/courses/audit']) {
+    for (const p of ['/api/courses/generate', '/api/tutor/chat', '/api/activities/evaluate', '/api/projects/presentation', '/api/courses/audit', '/api/courses/export', '/api/studio/courses/publish']) {
       const r = await worker.fetch(req(p, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } }), baseEnv);
+      assert.equal(r.status, 401, `${p} devolvió ${r.status}`);
+      assert.ok((r.headers.get('content-type') || '').includes('application/json'));
+    }
+    for (const p of ['/api/courses/exports/history', '/api/studio/courses/mine', '/api/studio/courses/shared', '/api/studio/courses/abc123']) {
+      const r = await worker.fetch(req(p), baseEnv);
       assert.equal(r.status, 401, `${p} devolvió ${r.status}`);
       assert.ok((r.headers.get('content-type') || '').includes('application/json'));
     }
@@ -393,6 +418,205 @@ async function main() {
     assert.equal(data.aprobados, 6);
     assert.equal(data.fallidos, 0);
     return `POST /api/courses/audit/run-tests -> ${data.aprobados}/${data.total} aprobadas`;
+  });
+
+  // 8. Export permission matrix (FREE / PREMIUM / PRO / ADMIN)
+  await runCase('8_export_permissions_matrix', async () => {
+    for (const fmt of EXPORT_FORMATS) {
+      assert.equal(
+        checkExportPermission({ planId: 'free', plan: DEFAULT_PLANS.free, isAdmin: false, format: fmt }).allowed,
+        false,
+        `FREE no debe permitir ${fmt}`
+      );
+      assert.equal(
+        checkExportPermission({ planId: 'pro', plan: DEFAULT_PLANS.pro, isAdmin: false, format: fmt }).allowed,
+        true,
+        `PRO debe permitir ${fmt}`
+      );
+      assert.equal(
+        checkExportPermission({ planId: 'free', plan: DEFAULT_PLANS.free, isAdmin: true, format: fmt }).allowed,
+        true,
+        `Admin debe permitir ${fmt}`
+      );
+    }
+    for (const fmt of ['pdf', 'docx', 'pptx'] as const) {
+      assert.equal(
+        checkExportPermission({ planId: 'premium', plan: DEFAULT_PLANS.premium, isAdmin: false, format: fmt }).allowed,
+        true,
+        `PREMIUM debe permitir ${fmt}`
+      );
+    }
+    assert.equal(
+      checkExportPermission({ planId: 'premium', plan: DEFAULT_PLANS.premium, isAdmin: false, format: 'scorm' }).allowed,
+      false,
+      'PREMIUM no debe permitir SCORM'
+    );
+    return 'Matriz verificada: FREE ninguno, PREMIUM PDF/DOCX/PPTX, PRO/Admin PDF/DOCX/PPTX/SCORM';
+  });
+
+  // 9. Studio D1 ownership, restricted email access, non-leakage & export logs
+  await runCase('9_studio_ownership_and_access', async () => {
+    const sample = JSON.parse(JSON.stringify(DEMO_COURSES[0].course));
+    sample.estudio = {
+      modalidad: 'corporativo',
+      organizacion: 'Equipo Demo',
+      alumnosAutorizados: ['alumno@empresa.com'],
+    };
+
+    const created = await upsertPublishedCourseInD1(db, {
+      id: 'pub_test_001',
+      ownerUid: 'owner_uid_1',
+      ownerEmail: 'profe@empresa.com',
+      ownerName: 'Profe Uno',
+      isAdmin: false,
+      course: sample,
+      modalidad: 'corporativo',
+      organizacion: 'Equipo Demo',
+      status: 'published',
+      accessMode: 'restricted',
+      allowedEmails: ['alumno@empresa.com'],
+    });
+    assert.equal(created.ok, true);
+
+    // Non-owner cannot overwrite or change access or delete
+    const steal = await upsertPublishedCourseInD1(db, {
+      id: 'pub_test_001',
+      ownerUid: 'intruder_uid',
+      ownerEmail: 'intruder@empresa.com',
+      isAdmin: false,
+      course: sample,
+      modalidad: 'corporativo',
+      organizacion: 'Intruder',
+      status: 'published',
+      accessMode: 'link',
+      allowedEmails: [],
+    });
+    assert.equal(steal.ok, false);
+    if (!steal.ok) assert.equal(steal.status, 403);
+
+    const badAccess = await updatePublishedCourseAccessInD1(db, {
+      courseId: 'pub_test_001',
+      requesterUid: 'intruder_uid',
+      isAdmin: false,
+      status: 'archived',
+      accessMode: 'private',
+      allowedEmails: [],
+    });
+    assert.equal(badAccess.ok, false);
+
+    // Unauthorized user denied read
+    const denied = await getPublishedCourseDetailForViewerInD1(
+      db,
+      'pub_test_001',
+      'stranger_uid',
+      'ajeno@empresa.com',
+      true,
+      false
+    );
+    assert.equal(denied.ok, false);
+    if (!denied.ok) assert.equal(denied.status, 403);
+
+    // Authorized student can read BUT NEVER sees allowedEmails list
+    const allowed = await getPublishedCourseDetailForViewerInD1(
+      db,
+      'pub_test_001',
+      'student_uid',
+      'alumno@empresa.com',
+      true,
+      false
+    );
+    assert.equal(allowed.ok, true);
+    if (allowed.ok) {
+      assert.equal(allowed.detail.isOwner, false);
+      assert.equal(allowed.detail.allowedEmails, undefined);
+      assert.equal(allowed.detail.course.estudio?.alumnosAutorizados, undefined);
+    }
+
+    const sharedList = await listSharedCoursesForUserInD1(db, 'student_uid', 'alumno@empresa.com', true, false);
+    assert.equal(sharedList.length, 1);
+    assert.equal(sharedList[0].allowedEmails, undefined);
+
+    // Export logs persistence
+    await recordExportLogInD1(db, {
+      uid: 'owner_uid_1',
+      email: 'profe@empresa.com',
+      planId: 'pro',
+      courseId: 'pub_test_001',
+      courseTitle: sample.titulo,
+      format: 'pdf',
+      status: 'ok',
+      sizeBytes: 12345,
+    });
+    const logs = await listUserExportLogsInD1(db, 'owner_uid_1');
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].format, 'pdf');
+
+    // Clean delete by owner only
+    const delDenied = await deletePublishedCourseInD1(db, 'pub_test_001', 'intruder_uid', false);
+    assert.equal(delDenied.ok, false);
+    const delOk = await deletePublishedCourseInD1(db, 'pub_test_001', 'owner_uid_1', false);
+    assert.equal(delOk.ok, true);
+    return 'Aislamiento D1 verificado: propiedad 403, allowlist sin fugas y registro export_logs ok';
+  });
+
+  // 10. Real binary generation and structural validation for PDF, DOCX, PPTX, SCORM
+  await runCase('10_real_export_binaries', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'profesoria-exp-'));
+    try {
+      const course = DEMO_COURSES[0].course;
+
+      // PDF
+      const pdf = await generateCourseExport(course, 'pdf', { ownerName: 'Docente Test', includeAnswerKey: true });
+      assert.ok(pdf.bytes.byteLength > 5000, `PDF demasiado pequeño: ${pdf.bytes.byteLength}`);
+      const pdfHead = new TextDecoder().decode(pdf.bytes.slice(0, 5));
+      assert.equal(pdfHead, '%PDF-');
+
+      // DOCX, PPTX, SCORM ZIP validation + XML well-formedness + SCORM JS syntax check
+      const summary: string[] = [`PDF=${pdf.bytes.byteLength}B`];
+      for (const fmt of ['docx', 'pptx', 'scorm'] as const) {
+        const exp = await generateCourseExport(course, fmt, { ownerName: 'Docente Test', includeAnswerKey: true });
+        assert.ok(exp.bytes.byteLength > 1000, `${fmt} demasiado pequeño`);
+        const filePath = path.join(tmpDir, `out.${exp.extension}`);
+        fs.writeFileSync(filePath, exp.bytes);
+
+        // Verify zip integrity
+        execFileSync('unzip', ['-t', filePath], { stdio: 'pipe' });
+
+        // Verify every .xml file inside parses cleanly with Python ElementTree
+        execFileSync(
+          'python3',
+          [
+            '-c',
+            `import sys, zipfile, xml.etree.ElementTree as ET\nz = zipfile.ZipFile(sys.argv[1])\nxmls = [n for n in z.namelist() if n.endswith('.xml')]\nassert len(xmls) > 0\nfor n in xmls:\n    ET.fromstring(z.read(n))\n`,
+            filePath,
+          ],
+          { stdio: 'pipe' }
+        );
+
+        if (fmt === 'scorm') {
+          const extractDir = path.join(tmpDir, 'scorm');
+          fs.mkdirSync(extractDir, { recursive: true });
+          execFileSync('unzip', ['-o', filePath, '-d', extractDir], { stdio: 'pipe' });
+          assert.ok(fs.existsSync(path.join(extractDir, 'imsmanifest.xml')));
+          assert.ok(fs.existsSync(path.join(extractDir, 'scorm-api.js')));
+          execFileSync(process.execPath, ['--check', path.join(extractDir, 'scorm-api.js')], { stdio: 'pipe' });
+          const html = fs.readFileSync(path.join(extractDir, 'index.html'), 'utf8');
+          const scriptMatches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].filter(
+            (m) => m[1] && m[1].trim().length > 0 && !/application\/json/i.test(m[0])
+          );
+          for (let i = 0; i < scriptMatches.length; i++) {
+            const jsFile = path.join(tmpDir, `scorm-inline-${i}.js`);
+            fs.writeFileSync(jsFile, scriptMatches[i][1]);
+            execFileSync(process.execPath, ['--check', jsFile], { stdio: 'pipe' });
+          }
+        }
+        summary.push(`${fmt.toUpperCase()}=${exp.bytes.byteLength}B`);
+      }
+
+      return `Binarios reales válidos (${summary.join(', ')}) + unzip/XML/JS checks ok`;
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   console.log(JSON.stringify(results, null, 2));

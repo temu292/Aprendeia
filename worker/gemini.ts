@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import type { GeneratedCourse } from '../src/types/course.ts';
 import type { Env } from './types.ts';
 
 export const SEARCH_COOLDOWN_MS = 10 * 60 * 1000;
@@ -93,7 +94,7 @@ export function parseJsonFromText(rawText: string): any {
   }
 }
 
-export function isValidCourseShape(course: any): boolean {
+export function isValidCourseShape(course: any): course is GeneratedCourse {
   return Boolean(
     course &&
       typeof course === 'object' &&

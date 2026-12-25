@@ -15,6 +15,21 @@ export interface IntegrativeProject {
   origen: 'propuesto' | 'personalizado';
 }
 
+export type CourseModality = 'personal' | 'propio' | 'corporativo';
+export type CoursePublicationStatus = 'borrador' | 'publicado' | 'archivado';
+export type CourseAccessMode = 'privado' | 'enlace' | 'restringido';
+
+export interface CourseStudioMeta {
+  modalidad?: CourseModality;
+  estado?: CoursePublicationStatus;
+  acceso?: CourseAccessMode;
+  organizacion?: string;
+  alumnosAutorizados?: string[];
+  publicadoId?: string;
+  publicadoEn?: string;
+  ultimaEdicionEn?: string;
+}
+
 export interface CourseRequest {
   tema: string;
   nivel: StudentLevel;
@@ -23,6 +38,8 @@ export interface CourseRequest {
   tiempoDisponible: string;
   formato: PreferredFormat;
   proyectoIntegrador?: string;
+  modalidad?: CourseModality;
+  organizacion?: string;
 }
 
 export interface QuizOption {
@@ -462,6 +479,7 @@ export interface GeneratedCourse {
   historialAuditoria?: AuditHistoryEntry[];
   ultimaAuditoriaEn?: string;
   creadoEn?: string;
+  estudio?: CourseStudioMeta;
 }
 
 export type BlockKey =
@@ -479,7 +497,8 @@ export type ClassroomSectionState =
   | { type: 'exam' }
   | { type: 'projects' }
   | { type: 'audit' }
-  | { type: 'sources' };
+  | { type: 'sources' }
+  | { type: 'exports' };
 
 export interface CourseProgressState {
   completedLessons: string[];

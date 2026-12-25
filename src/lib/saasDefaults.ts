@@ -58,7 +58,7 @@ export const DEFAULT_PLANS: Record<PlanId, PlanConfig> = {
       evaluacionesAvanzadas: true,
       portfolioCompleto: true,
       auditoriaCursos: true,
-      exportacionCursos: false,
+      exportacionCursos: true,
       informesAdicionales: false,
     },
   },

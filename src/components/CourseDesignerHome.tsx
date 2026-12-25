@@ -10,6 +10,7 @@ import {
   Target,
 } from 'lucide-react';
 import type {
+  CourseModality,
   CourseRequest,
   GeneratedCourse,
   PreferredFormat,
@@ -32,6 +33,12 @@ const FORMATS: PreferredFormat[] = [
   'Lecturas + ejercicios',
   'Esquemas + problemas',
   'Mixto',
+];
+
+const MODALITIES: Array<{ id: CourseModality; label: string; hint: string }> = [
+  { id: 'personal', label: 'Aprendizaje personal', hint: 'Curso a medida para estudiar a tu ritmo' },
+  { id: 'propio', label: 'Enseñar mis conocimientos', hint: 'Estructura tu curso para alumnos' },
+  { id: 'corporativo', label: 'Formación de empleados', hint: 'Capacitación para equipos y empresas' },
 ];
 
 const QUICK_EXAMPLES: Array<{ label: string; preset: CourseRequest }> = [
@@ -110,6 +117,8 @@ export default function CourseDesignerHome({
     tiempoDisponible: '',
     formato: 'Mixto',
     proyectoIntegrador: '',
+    modalidad: 'personal',
+    organizacion: '',
   });
   const [validationError, setValidationError] = useState<string | null>(null);
   const [stageIndex, setStageIndex] = useState(0);
@@ -155,6 +164,8 @@ export default function CourseDesignerHome({
         tiempoDisponible: form.tiempoDisponible.trim(),
         formato: form.formato,
         proyectoIntegrador: form.proyectoIntegrador?.trim() || undefined,
+        modalidad: form.modalidad ?? 'personal',
+        organizacion: form.organizacion?.trim() || undefined,
       });
     } finally {
       submittingRef.current = false;
@@ -300,6 +311,60 @@ export default function CourseDesignerHome({
                 <span>{activeError}</span>
               </div>
             )}
+
+            <div className="space-y-2.5">
+              <p className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                ¿Para qué creas este curso?
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {MODALITIES.map((item) => {
+                  const selected = (form.modalidad ?? 'personal') === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setForm({ ...form, modalidad: item.id })}
+                      className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'border-violet-500 bg-violet-50/70 dark:border-violet-500 dark:bg-violet-950/35'
+                          : 'border-slate-200 bg-slate-50/50 hover:border-violet-300 dark:border-slate-700/80 dark:bg-[#0F111C]'
+                      }`}
+                    >
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        {item.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        {item.hint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+              {(form.modalidad === 'propio' || form.modalidad === 'corporativo') && (
+                <div className="pt-2">
+                  <label
+                    htmlFor="curso-organizacion"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    {form.modalidad === 'corporativo'
+                      ? 'Empresa, área o equipo (opcional)'
+                      : 'Nombre de tu academia o marca docente (opcional)'}
+                  </label>
+                  <input
+                    id="curso-organizacion"
+                    type="text"
+                    value={form.organizacion ?? ''}
+                    onChange={(e) => setForm({ ...form, organizacion: e.target.value })}
+                    placeholder={
+                      form.modalidad === 'corporativo'
+                        ? 'Ej.: Operaciones · Onboarding comercial'
+                        : 'Ej.: Academia de Finanzas'
+                    }
+                    className={inputBaseClass}
+                  />
+                </div>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
               {/* Tema */}

@@ -14,12 +14,15 @@ import PricingPlansView from './components/PricingPlansView';
 import BillingHistoryView from './components/BillingHistoryView';
 import AdminDashboard from './components/AdminDashboard';
 import PrivacyLegalView from './components/PrivacyLegalView';
+import ExportsView from './components/ExportsView';
+import CourseEditorModal from './components/CourseEditorModal';
+import CoursePublishModal from './components/CoursePublishModal';
 import AuthModal from './components/AuthModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { recordActivityEvent, upsertUserCourse } from './lib/saasService';
 import type { DemoCourseCatalogItem } from './lib/demoCourses';
-import type { SavedCourseRecord } from './types/saas';
+import type { PublishedCourseDetail, PublishedCourseSummary, SavedCourseRecord } from './types/saas';
 import type {
   ClassroomSectionState,
   CourseAuditReport,
@@ -38,7 +41,7 @@ import {
 } from './lib/storage';
 import { createAuditHistoryEntry } from './lib/auditUtils';
 
-type AppView = 'home' | 'course' | 'dashboard' | 'plans' | 'billing' | 'admin' | 'privacy';
+type AppView = 'home' | 'course' | 'dashboard' | 'exports' | 'plans' | 'billing' | 'admin' | 'privacy';
 type ThemeMode = 'light' | 'dark';
 
 const THEME_KEY = 'profesoria_theme_v1';
@@ -70,6 +73,8 @@ function ProfesorIAShell() {
   );
   const [activeCourse, setActiveCourse] = useState<GeneratedCourse | null>(null);
   const [activeCourseId, setActiveCourseId] = useState<string | null>(null);
+  const [activeCourseOwnerUid, setActiveCourseOwnerUid] = useState<string | null>(null);
+  const [activeCourseIsShared, setActiveCourseIsShared] = useState(false);
   const [activeCourseIsDemo, setActiveCourseIsDemo] = useState(false);
   const [view, setView] = useState<AppView>('home');
   const [classroomSection, setClassroomSection] = useState<ClassroomSectionState>({
@@ -82,6 +87,9 @@ function ProfesorIAShell() {
   const [error, setError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalReason, setAuthModalReason] = useState<string | undefined>(undefined);
+  const [editorModalOpen, setEditorModalOpen] = useState(false);
+  const [publishModalOpen, setPublishModalOpen] = useState(false);
+  const pendingSharedIdRef = useRef<string | null>(null);
   const requestInFlightRef = useRef(false);
   const cloudSyncTimerRef = useRef<number | null>(null);
 
@@ -113,9 +121,9 @@ function ProfesorIAShell() {
     }
   }, [progress, activeCourse]);
 
-  // Debounced cloud sync of active course + progress for authenticated users
+  // Debounced cloud sync of active course + progress for authenticated owners only
   useEffect(() => {
-    if (!firebaseUser || !activeCourse || !activeCourseId) return;
+    if (!firebaseUser || !activeCourse || !activeCourseId || activeCourseIsShared) return;
     if (cloudSyncTimerRef.current) {
       window.clearTimeout(cloudSyncTimerRef.current);
     }
@@ -133,7 +141,55 @@ function ProfesorIAShell() {
         window.clearTimeout(cloudSyncTimerRef.current);
       }
     };
-  }, [firebaseUser, activeCourse, activeCourseId, activeCourseIsDemo, progress]);
+  }, [firebaseUser, activeCourse, activeCourseId, activeCourseIsDemo, activeCourseIsShared, progress]);
+
+  const handleOpenSharedCourse = async (courseId: string) => {
+    if (!firebaseUser) {
+      pendingSharedIdRef.current = courseId;
+      openAuthPrompt('Inicia sesión para acceder a este curso compartido dentro de ProfesorIA.');
+      return;
+    }
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/studio/courses/${encodeURIComponent(courseId)}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(
+          data && typeof data.error === 'string'
+            ? data.error
+            : 'No tienes acceso a este curso compartido.'
+        );
+      }
+      const detail = data.course as PublishedCourseDetail;
+      const freshProgress = createEmptyProgress();
+      setActiveCourse(detail.course);
+      setActiveCourseId(detail.id);
+      setActiveCourseOwnerUid(detail.ownerUid);
+      setActiveCourseIsShared(!detail.isOwner);
+      setActiveCourseIsDemo(false);
+      setProgress(freshProgress);
+      setClassroomSection({ type: 'overview' });
+      setView('course');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo abrir el curso compartido.');
+    }
+  };
+
+  // Handle ?curso=<id> deep link on first load and after sign-in
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paramId = params.get('curso');
+    if (paramId && !pendingSharedIdRef.current) {
+      pendingSharedIdRef.current = paramId;
+    }
+    if (pendingSharedIdRef.current && firebaseUser) {
+      const targetId = pendingSharedIdRef.current;
+      pendingSharedIdRef.current = null;
+      void handleOpenSharedCourse(targetId);
+    }
+  }, [firebaseUser?.uid]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
@@ -198,6 +254,8 @@ function ProfesorIAShell() {
       const newCourseId = `curso_${Date.now()}`;
       setActiveCourse(generated);
       setActiveCourseId(newCourseId);
+      setActiveCourseOwnerUid(firebaseUser.uid);
+      setActiveCourseIsShared(false);
       setActiveCourseIsDemo(false);
       setSavedCourse(generated);
       setProgress(freshProgress);
@@ -237,6 +295,8 @@ function ProfesorIAShell() {
     const freshProgress = createEmptyProgress();
     setActiveCourse(demo.course);
     setActiveCourseId(demo.id);
+    setActiveCourseOwnerUid(firebaseUser?.uid ?? null);
+    setActiveCourseIsShared(false);
     setActiveCourseIsDemo(true);
     setProgress(freshProgress);
     setClassroomSection({ type: 'overview' });
@@ -262,6 +322,8 @@ function ProfesorIAShell() {
   const handleOpenCloudCourse = (record: SavedCourseRecord) => {
     setActiveCourse(record.payload);
     setActiveCourseId(record.courseId);
+    setActiveCourseOwnerUid(record.ownerUid);
+    setActiveCourseIsShared(false);
     setActiveCourseIsDemo(record.esDemo);
     setProgress(record.progress ?? createEmptyProgress());
     setClassroomSection(record.progress?.lastSection ?? { type: 'overview' });
@@ -274,11 +336,32 @@ function ProfesorIAShell() {
     const restoredProgress = loadCourseProgress();
     setActiveCourse(savedCourse);
     setActiveCourseId((prev) => prev || `local_${Date.now()}`);
+    setActiveCourseOwnerUid(firebaseUser?.uid ?? null);
+    setActiveCourseIsShared(false);
     setActiveCourseIsDemo(false);
     setProgress(restoredProgress);
     setClassroomSection(restoredProgress.lastSection ?? { type: 'overview' });
     setView('course');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateCourseContent = (updated: GeneratedCourse) => {
+    setActiveCourse(updated);
+    setSavedCourse(updated);
+    saveCourse(updated);
+    if (firebaseUser && activeCourseId && !activeCourseIsShared) {
+      void upsertUserCourse({
+        uid: firebaseUser.uid,
+        courseId: activeCourseId,
+        course: updated,
+        progress,
+        esDemo: activeCourseIsDemo,
+      }).catch(() => undefined);
+    }
+  };
+
+  const handleCoursePublished = (updated: GeneratedCourse, _summary: PublishedCourseSummary) => {
+    handleUpdateCourseContent(updated);
   };
 
   const handleUpdateCourseProject = (project: IntegrativeProject) => {
@@ -416,6 +499,13 @@ function ProfesorIAShell() {
               >
                 Fuentes
               </button>
+              <button
+                type="button"
+                onClick={() => handleChangeSection({ type: 'exports' })}
+                className={navLinkClass(classroomSection.type === 'exports')}
+              >
+                Exportaciones
+              </button>
             </nav>
           ) : (
             <nav
@@ -438,6 +528,13 @@ function ProfesorIAShell() {
                   Mi panel
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => navigateTo('exports')}
+                className={navLinkClass(view === 'exports')}
+              >
+                Exportaciones
+              </button>
               <button
                 type="button"
                 onClick={() => navigateTo('plans')}
@@ -539,11 +636,34 @@ function ProfesorIAShell() {
             localSavedCourse={savedCourse}
             localSavedProgress={progress}
             onOpenCloudCourse={handleOpenCloudCourse}
+            onEditCloudCourse={(rec) => {
+              handleOpenCloudCourse(rec);
+              setEditorModalOpen(true);
+            }}
+            onPublishCloudCourse={(rec) => {
+              handleOpenCloudCourse(rec);
+              setPublishModalOpen(true);
+            }}
+            onExportCloudCourse={(rec) => {
+              handleOpenCloudCourse(rec);
+              setClassroomSection({ type: 'exports' });
+            }}
+            onOpenSharedCourse={(id) => void handleOpenSharedCourse(id)}
             onOpenDemoCourse={handleOpenDemoCourse}
             onGoHome={() => navigateTo('home')}
             onGoPlans={() => navigateTo('plans')}
             onGoBilling={() => navigateTo('billing')}
             onGoPrivacy={() => navigateTo('privacy')}
+          />
+        ) : view === 'exports' ? (
+          <ExportsView
+            mode="standalone"
+            activeCourse={activeCourse ?? savedCourse}
+            activeCourseId={activeCourseId}
+            activeCourseOwnerUid={activeCourseOwnerUid}
+            isOwner={!activeCourseIsShared}
+            onOpenPlans={() => navigateTo('plans')}
+            onOpenAuth={() => openAuthPrompt('Inicia sesión para descargar exportaciones reales de tus cursos.')}
           />
         ) : view === 'plans' ? (
           <PricingPlansView
@@ -559,6 +679,9 @@ function ProfesorIAShell() {
         ) : view === 'course' && activeCourse ? (
           <CourseClassroom
             course={activeCourse}
+            courseId={activeCourseId}
+            ownerUid={activeCourseOwnerUid}
+            isOwner={!activeCourseIsShared}
             progress={progress}
             activeSection={classroomSection}
             onChangeSection={handleChangeSection}
@@ -566,6 +689,9 @@ function ProfesorIAShell() {
             onUpdateProject={handleUpdateCourseProject}
             onUpdateAudit={handleUpdateCourseAudit}
             onOpenPlans={() => navigateTo('plans')}
+            onOpenEditor={() => setEditorModalOpen(true)}
+            onOpenPublish={() => setPublishModalOpen(true)}
+            onOpenAuth={() => openAuthPrompt('Inicia sesión para descargar exportaciones o publicar tu curso.')}
           />
         ) : (
           <CourseDesignerHome
@@ -611,6 +737,25 @@ function ProfesorIAShell() {
         onOpenPrivacy={() => navigateTo('privacy')}
         reason={authModalReason}
       />
+
+      {activeCourse && (
+        <>
+          <CourseEditorModal
+            open={editorModalOpen}
+            course={activeCourse}
+            onClose={() => setEditorModalOpen(false)}
+            onSave={handleUpdateCourseContent}
+          />
+          <CoursePublishModal
+            open={publishModalOpen}
+            course={activeCourse}
+            courseId={activeCourseId}
+            onClose={() => setPublishModalOpen(false)}
+            onPublished={handleCoursePublished}
+            onOpenAuth={() => openAuthPrompt('Inicia sesión para publicar el curso y gestionar el acceso de alumnos.')}
+          />
+        </>
+      )}
     </div>
   );
 }

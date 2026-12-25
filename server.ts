@@ -57,9 +57,29 @@ import {
 import type { PlanConfig, PlanId } from './src/types/saas.ts';
 import type {
   AuditHistoryEntry,
+  CourseModality,
   CourseReference,
   GeneratedCourse,
 } from './src/types/course.ts';
+import { generateCourseExport } from './shared/courseExporter.ts';
+import {
+  checkExportPermission,
+  normalizeExportFormat,
+  sanitizeAllowedEmails,
+} from './shared/exportPermissions.ts';
+import {
+  deletePublishedCourseLocal,
+  getPublishedCourseDetailLocal,
+  getPublishedCourseRawLocal,
+  listOwnerPublishedCoursesLocal,
+  listSharedCoursesLocal,
+  listUserExportLogsLocal,
+  recordExportLogLocal,
+  updatePublishedCourseAccessLocal,
+  upsertPublishedCourseLocal,
+  type StudioAccess,
+  type StudioStatus,
+} from './serverCourseStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -383,7 +403,7 @@ function parseJsonFromText(rawText: string): any {
   }
 }
 
-function isValidCourseShape(course: any): boolean {
+function isValidCourseShape(course: any): course is GeneratedCourse {
   return Boolean(
     course &&
       typeof course === 'object' &&
@@ -606,6 +626,10 @@ app.post('/api/courses/generate', async (req: AuthenticatedRequest, res) => {
   const tiempoDisponible = sanitizeString(req.body?.tiempoDisponible, 160);
   const formato = sanitizeString(req.body?.formato, 80);
   const proyectoIntegrador = sanitizeString(req.body?.proyectoIntegrador, 320);
+  const rawModalidad = sanitizeString(req.body?.modalidad, 30);
+  const modalidad: CourseModality =
+    rawModalidad === 'propio' || rawModalidad === 'corporativo' ? rawModalidad : 'personal';
+  const organizacion = sanitizeString(req.body?.organizacion, 120);
 
   if (!tema || !nivel || !perfil || !objetivo || !tiempoDisponible || !formato) {
     res.status(400).json({
@@ -627,6 +651,13 @@ app.post('/api/courses/generate', async (req: AuthenticatedRequest, res) => {
     ? `Proyecto integrador elegido por el alumno (origen: "personalizado"): ${proyectoIntegrador}`
     : 'Proyecto integrador: No especificado por el alumno. Propón tú un proyecto realista, concreto y motivador conectado con el objetivo (origen: "propuesto").';
 
+  const modalityLine =
+    modalidad === 'corporativo'
+      ? `Enfoque del curso: Formación corporativa para empleados y equipos${organizacion ? ` de "${organizacion}"` : ''}. Orienta ejemplos, actividades y entregables a situaciones laborales reales, procedimientos internos y métricas de desempeño en equipo.`
+      : modalidad === 'propio'
+      ? `Enfoque del curso: Formación estructurada para enseñar los conocimientos propios del creador a sus alumnos${organizacion ? ` (marca/autor: "${organizacion}")` : ''}. Redacta las explicaciones con voz docente clara y estructura transferible a aula o comunidad.`
+      : 'Enfoque del curso: Aprendizaje personal práctico.';
+
   const userPrompt = [
     'Diseña ahora un curso completo de aprendizaje práctico basado en proyectos siguiendo exactamente todas las instrucciones pedagógicas y de estructura JSON.',
     `Tema del curso: ${tema}`,
@@ -635,6 +666,7 @@ app.post('/api/courses/generate', async (req: AuthenticatedRequest, res) => {
     `Objetivo principal: ${objetivo}`,
     `Tiempo disponible: ${tiempoDisponible}`,
     `Formato preferido: ${formato}`,
+    modalityLine,
     projectLine,
     '',
     'Recuerda:',
@@ -1713,6 +1745,255 @@ app.post('/api/billing/webhook/:provider', async (req: any, res) => {
     authorityMode: 'express-authoritative',
     firestoreSyncPendingOwnership: true,
   });
+});
+
+// ---------------------------------------------------------------------------
+// Exportaciones reales (PDF, DOCX, PPTX, SCORM) y estudio de publicación
+// ---------------------------------------------------------------------------
+app.get('/api/courses/exports/history', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  res.json({ exports: listUserExportLogsLocal(user.uid) });
+});
+
+app.post('/api/courses/export', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  const format = normalizeExportFormat(req.body?.format);
+  if (!format) {
+    res.status(400).json({
+      code: 'INVALID_FORMAT',
+      error: 'Formato de exportación no válido. Usa pdf, docx, pptx o scorm.',
+    });
+    return;
+  }
+
+  const course = req.body?.course as GeneratedCourse | undefined;
+  if (!isValidCourseShape(course)) {
+    res.status(400).json({
+      code: 'INVALID_COURSE',
+      error: 'Los datos del curso no son válidos para exportar.',
+    });
+    return;
+  }
+
+  const courseId = typeof req.body?.courseId === 'string' ? req.body.courseId.trim() : undefined;
+  const declaredOwnerUid =
+    typeof req.body?.ownerUid === 'string' ? req.body.ownerUid.trim() : undefined;
+  const plan = getEffectivePlanConfig(user.uid, user.isAdmin);
+
+  if (declaredOwnerUid && declaredOwnerUid !== user.uid && !user.isAdmin) {
+    recordExportLogLocal({
+      uid: user.uid,
+      email: user.email,
+      planId: plan.id,
+      courseId,
+      courseTitle: course.titulo,
+      format,
+      status: 'blocked_owner',
+      errorCode: 'FORBIDDEN_OWNER',
+    });
+    res.status(403).json({
+      code: 'FORBIDDEN_OWNER',
+      error: 'No tienes permiso para exportar cursos privados de otro usuario.',
+    });
+    return;
+  }
+
+  if (courseId) {
+    const existingPub = getPublishedCourseRawLocal(courseId);
+    if (existingPub && existingPub.ownerUid !== user.uid && !user.isAdmin) {
+      recordExportLogLocal({
+        uid: user.uid,
+        email: user.email,
+        planId: plan.id,
+        courseId,
+        courseTitle: existingPub.titulo,
+        format,
+        status: 'blocked_owner',
+        errorCode: 'FORBIDDEN_OWNER',
+      });
+      res.status(403).json({
+        code: 'FORBIDDEN_OWNER',
+        error: 'Solo el propietario del curso puede exportarlo.',
+      });
+      return;
+    }
+  }
+
+  const perm = checkExportPermission({
+    planId: plan.id,
+    plan,
+    isAdmin: user.isAdmin,
+    format,
+  });
+  if (!perm.allowed) {
+    recordExportLogLocal({
+      uid: user.uid,
+      email: user.email,
+      planId: plan.id,
+      courseId,
+      courseTitle: course.titulo,
+      format,
+      status: 'blocked_plan',
+      errorCode: 'PLAN_UPGRADE_REQUIRED',
+    });
+    res.status(403).json({
+      code: 'PLAN_UPGRADE_REQUIRED',
+      requiredPlan: perm.requiredPlan,
+      error: perm.reason || 'Tu plan actual no permite esta exportación.',
+    });
+    return;
+  }
+
+  try {
+    const exported = await generateCourseExport(course, format, {
+      ownerName: user.name || user.email || course.estudio?.organizacion,
+      includeAnswerKey: req.body?.includeAnswerKey !== false,
+    });
+    recordExportLogLocal({
+      uid: user.uid,
+      email: user.email,
+      planId: plan.id,
+      courseId,
+      courseTitle: course.titulo,
+      format,
+      status: 'ok',
+      sizeBytes: exported.bytes.byteLength,
+    });
+    res.setHeader('Content-Type', exported.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(Buffer.from(exported.bytes));
+  } catch (err: any) {
+    recordExportLogLocal({
+      uid: user.uid,
+      email: user.email,
+      planId: plan.id,
+      courseId,
+      courseTitle: course.titulo,
+      format,
+      status: 'error',
+      errorCode: 'EXPORT_FAILED',
+    });
+    recordServerError({
+      endpoint: '/api/courses/export',
+      uid: user.uid,
+      planId: plan.id,
+      code: 'EXPORT_FAILED',
+      message: String(err?.message || 'Error al generar archivo exportado'),
+    });
+    res.status(500).json({
+      code: 'EXPORT_FAILED',
+      error: 'No se pudo generar el archivo de exportación. Inténtalo de nuevo.',
+    });
+  }
+});
+
+app.post('/api/studio/courses/publish', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  const course = req.body?.course as GeneratedCourse | undefined;
+  if (!isValidCourseShape(course)) {
+    res.status(400).json({ error: 'Datos del curso incompletos o inválidos.' });
+    return;
+  }
+  const id =
+    sanitizeString(req.body?.id, 120) ||
+    `pub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const modalidadRaw = String(req.body?.modalidad || course.estudio?.modalidad || 'personal');
+  const modalidad: CourseModality =
+    modalidadRaw === 'propio' || modalidadRaw === 'corporativo' ? modalidadRaw : 'personal';
+  const statusRaw = String(req.body?.status || 'draft');
+  const status: StudioStatus =
+    statusRaw === 'published' || statusRaw === 'archived' ? statusRaw : 'draft';
+  const accessRaw = String(req.body?.accessMode || 'private');
+  const accessMode: StudioAccess =
+    accessRaw === 'link' || accessRaw === 'restricted' ? accessRaw : 'private';
+  const organizacion = sanitizeString(req.body?.organizacion || course.estudio?.organizacion, 120);
+  const allowedEmails = sanitizeAllowedEmails(req.body?.allowedEmails);
+
+  const saved = upsertPublishedCourseLocal({
+    id,
+    ownerUid: user.uid,
+    ownerEmail: user.email,
+    ownerName: user.name,
+    isAdmin: user.isAdmin,
+    course,
+    modalidad,
+    organizacion,
+    status,
+    accessMode,
+    allowedEmails,
+  });
+  if (!saved.ok) {
+    res.status(saved.status).json({ error: saved.error });
+    return;
+  }
+  res.json({ course: saved.summary });
+});
+
+app.get('/api/studio/courses/mine', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  res.json({ courses: listOwnerPublishedCoursesLocal(user.uid, user.isAdmin) });
+});
+
+app.get('/api/studio/courses/shared', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  res.json({
+    courses: listSharedCoursesLocal(user.uid, user.email, user.emailVerified, user.isAdmin),
+  });
+});
+
+app.put('/api/studio/courses/:id/access', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  const courseId = String(req.params.id || '').trim();
+  const statusRaw = String(req.body?.status || 'draft');
+  const status: StudioStatus =
+    statusRaw === 'published' || statusRaw === 'archived' ? statusRaw : 'draft';
+  const accessRaw = String(req.body?.accessMode || 'private');
+  const accessMode: StudioAccess =
+    accessRaw === 'link' || accessRaw === 'restricted' ? accessRaw : 'private';
+  const allowedEmails = sanitizeAllowedEmails(req.body?.allowedEmails);
+  const updated = updatePublishedCourseAccessLocal({
+    courseId,
+    requesterUid: user.uid,
+    isAdmin: user.isAdmin,
+    status,
+    accessMode,
+    allowedEmails,
+  });
+  if (!updated.ok) {
+    res.status(updated.status).json({ error: updated.error });
+    return;
+  }
+  res.json({ course: updated.summary });
+});
+
+app.get('/api/studio/courses/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  const courseId = String(req.params.id || '').trim();
+  const result = getPublishedCourseDetailLocal(
+    courseId,
+    user.uid,
+    user.email,
+    user.emailVerified,
+    user.isAdmin
+  );
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ course: result.detail });
+});
+
+app.delete('/api/studio/courses/:id', requireAuth, (req: AuthenticatedRequest, res) => {
+  const user = req.authUser!;
+  const courseId = String(req.params.id || '').trim();
+  const result = deletePublishedCourseLocal(courseId, user.uid, user.isAdmin);
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true, id: courseId });
 });
 
 async function startServer() {

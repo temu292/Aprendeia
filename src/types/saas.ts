@@ -270,3 +270,41 @@ export interface AdminBillingOverview {
   firestoreAdminSyncConfigured: boolean;
 }
 
+export interface PublishedCourseSummary {
+  id: string;
+  ownerUid: string;
+  ownerEmail?: string;
+  ownerName?: string;
+  titulo: string;
+  subtitulo: string;
+  nivel: string;
+  duracionEstimada: string;
+  modalidad: 'personal' | 'propio' | 'corporativo';
+  organizacion: string;
+  status: 'draft' | 'published' | 'archived';
+  accessMode: 'private' | 'link' | 'restricted';
+  allowedEmailsCount: number;
+  allowedEmails?: string[];
+  totalUnits: number;
+  totalLessons: number;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string | null;
+  isOwner: boolean;
+}
+
+export interface PublishedCourseDetail extends PublishedCourseSummary {
+  course: GeneratedCourse;
+}
+
+export interface ExportLogEntry {
+  id: string;
+  uid: string;
+  courseId?: string;
+  courseTitle: string;
+  format: 'pdf' | 'docx' | 'pptx' | 'scorm';
+  status: 'ok' | 'blocked_plan' | 'blocked_owner' | 'error';
+  sizeBytes: number;
+  errorCode?: string;
+  createdAt: string;
+}
