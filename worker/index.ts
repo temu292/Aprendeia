@@ -1476,49 +1476,7 @@ async function handleApiRequest(request: Request, env: Env, url: URL): Promise<R
         500
       );
     }
-    // Ownership enforcement: never allow exporting another user's private or published course
-    if (declaredOwnerUid && declaredOwnerUid !== auth.user.uid && !auth.user.isAdmin) {
-      await recordExportLogInD1(env.DB, {
-        uid: auth.user.uid,
-        email: auth.user.email,
-        planId: plan.id,
-        courseId,
-        courseTitle: course.titulo,
-        format,
-        status: 'blocked_owner',
-        errorCode: 'FORBIDDEN_OWNER',
-      });
-      return json(
-        {
-          code: 'FORBIDDEN_OWNER',
-          error: 'No tienes permiso para exportar cursos privados de otro usuario.',
-        },
-        403
-      );
-    }
 
-    if (courseId) {
-      const existingPub = await getPublishedCourseRowByIdInD1(env.DB, courseId);
-      if (existingPub && existingPub.owner_uid !== auth.user.uid && !auth.user.isAdmin) {
-        await recordExportLogInD1(env.DB, {
-          uid: auth.user.uid,
-          email: auth.user.email,
-          planId: plan.id,
-          courseId,
-          courseTitle: existingPub.titulo,
-          format,
-          status: 'blocked_owner',
-          errorCode: 'FORBIDDEN_OWNER',
-        });
-        return json(
-          {
-            code: 'FORBIDDEN_OWNER',
-            error: 'Solo el propietario del curso puede exportarlo.',
-          },
-          403
-        );
-      }
-    }
 
     // Server-side plan check (FREE: none, PREMIUM: pdf/docx/pptx, PRO/Admin: all + scorm)
     const perm = checkExportPermission({
