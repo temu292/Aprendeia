@@ -346,12 +346,18 @@ export async function hasProcessedWebhookEventInD1(
   eventId: string
 ): Promise<boolean> {
   const row = await db
-    .prepare('SELECT 1 AS found FROM webhook_events WHERE provider = ? AND event_id = ?')
+    .prepare(
+      `SELECT 1 AS found
+       FROM webhook_events
+       WHERE provider = ?
+         AND event_id = ?
+         AND processing_status = 'processed'`
+    )
     .bind(provider, eventId)
     .first<{ found: number }>();
+
   return Boolean(row);
 }
-
 export async function claimWebhookEventInD1(
   db: D1Database,
   params: {
