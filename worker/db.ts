@@ -14,8 +14,12 @@ import type {
   UsageCounters,
   UsageLogEntry,
 } from '../src/types/saas.ts';
-import type { D1Database, MeteredFeature, SupportedBillingProvider } from './types.ts';
-
+import type {
+  D1Database,
+  D1PreparedStatement,
+  MeteredFeature,
+  SupportedBillingProvider,
+} from './types.ts';
 const UID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function isValidUid(uid: unknown): uid is string {
