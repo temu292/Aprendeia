@@ -488,7 +488,30 @@ export async function upsertSubscriptionInD1(
     )
     .run();
 }
-
+export function buildInsertPaymentStatement(
+  db: D1Database,
+  payment: ServerPaymentView
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT OR IGNORE INTO payments
+         (event_id, uid, provider, raw_event_type, plan_id, amount_cents, currency, status, provider_ref, occurred_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      payment.eventId,
+      payment.uid ?? null,
+      payment.provider,
+      payment.rawEventType,
+      payment.planId ?? null,
+      typeof payment.amountCents === 'number' ? payment.amountCents : null,
+      payment.currency ?? null,
+      payment.status,
+      payment.providerRef ?? null,
+      payment.occurredAt,
+      new Date().toISOString()
+    );
+}
 export async function insertPaymentInD1(
   db: D1Database,
   payment: ServerPaymentView
