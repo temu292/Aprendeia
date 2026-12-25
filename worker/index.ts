@@ -1415,23 +1415,67 @@ async function handleApiRequest(request: Request, env: Env, url: URL): Promise<R
       );
     }
 
-    const course = body.data?.course;
-    if (!isValidCourseShape(course)) {
+        const courseId =
+      typeof body.data?.courseId === 'string'
+        ? body.data.courseId.trim()
+        : '';
+
+    const plan = await getEffectivePlanFromD1(
+      env.DB,
+      auth.user.uid,
+      auth.user.isAdmin
+    );
+
+    if (!courseId) {
       return json(
         {
-          code: 'INVALID_COURSE',
-          error: 'Los datos del curso no son válidos para exportar.',
+          code: 'COURSE_ID_REQUIRED',
+          error: 'Debes seleccionar un curso publicado para exportarlo.',
         },
         400
       );
     }
 
-    const courseId = typeof body.data?.courseId === 'string' ? body.data.courseId.trim() : undefined;
-    const declaredOwnerUid =
-      typeof body.data?.ownerUid === 'string' ? body.data.ownerUid.trim() : undefined;
+    const published = await getPublishedCourseDetailForViewerInD1(
+      env.DB,
+      courseId,
+      auth.user.uid,
+      auth.user.email,
+      auth.user.emailVerified,
+      auth.user.isAdmin
+    );
 
-    const plan = await getEffectivePlanFromD1(env.DB, auth.user.uid, auth.user.isAdmin);
+    if (!published.ok) {
+      return json(
+        {
+          code: 'COURSE_ACCESS_DENIED',
+          error: published.error,
+        },
+        published.status
+      );
+    }
 
+    if (published.detail.status !== 'published') {
+      return json(
+        {
+          code: 'COURSE_NOT_PUBLISHED',
+          error: 'Solo puedes exportar cursos publicados.',
+        },
+        403
+      );
+    }
+
+    const course = published.detail.course;
+
+    if (!isValidCourseShape(course)) {
+      return json(
+        {
+          code: 'INVALID_STORED_COURSE',
+          error: 'El curso guardado no tiene una estructura válida.',
+        },
+        500
+      );
+    }
     // Ownership enforcement: never allow exporting another user's private or published course
     if (declaredOwnerUid && declaredOwnerUid !== auth.user.uid && !auth.user.isAdmin) {
       await recordExportLogInD1(env.DB, {
